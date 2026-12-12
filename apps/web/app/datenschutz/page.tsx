@@ -57,6 +57,12 @@ export default function DatenschutzPage() {
           handelt (Art. 28 DSGVO); der Server steht in Deutschland. Die Server-Logs mit IP-Adressen bewahren wir höchstens 14 Tage auf und
           löschen sie danach.
         </p>
+        <p>
+          Auslieferung: Die Seiten werden über Cloudflare, Inc. (USA) ausgeliefert, das die Website schützt und Anfragen an unseren
+          Server weiterleitet. Dabei verarbeitet Cloudflare Verbindungsdaten wie IP-Adresse, aufgerufene Adresse und Browserkennung,
+          auch in den USA. Cloudflare ist unter dem EU-US Data Privacy Framework zertifiziert. Rechtsgrundlage ist unser berechtigtes
+          Interesse an einer sicheren und zuverlässigen Auslieferung (Art. 6 Abs. 1 lit. f DSGVO).
+        </p>
       </section>
 
       <section>

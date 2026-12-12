@@ -1,6 +1,7 @@
-# Zappen durch die Zeit on one server: Caddy (HTTPS) → app (Node.js 22) → PostgreSQL 17.
+# Zappen durch die Zeit on one server: Cloudflare Tunnel → Caddy → app (Node.js 22) → PostgreSQL 17.
 # Lives in /opt/zadudize next to Caddyfile and .env (from env.production.example). See docs/DEPLOYMENT.md.
-# Only Caddy publishes ports; the database is reachable from the app and the jobs only.
+# No container publishes a port: cloudflared dials out to Cloudflare, which terminates HTTPS and
+# forwards to caddy:80. The database is reachable from the app and the jobs only.
 name: zadudize
 
 x-logging: &logging
@@ -26,10 +27,6 @@ services:
   caddy:
     image: caddy:2
     restart: unless-stopped
-    ports:
-      - "80:80"
-      - "443:443/tcp"
-      - "443:443/udp"
     environment:
       SITE_DOMAIN: ${SITE_DOMAIN:-zadudize.de}
       SITE_LOCK_USER: ${SITE_LOCK_USER:-}
@@ -86,6 +83,20 @@ services:
       timeout: 5s
       retries: 6
     mem_limit: 1200m
+    logging: *logging
+
+  # The way in: an outbound tunnel to Cloudflare (zadudize.de and www.zadudize.de → http://caddy:80).
+  tunnel:
+    image: cloudflare/cloudflared:2026.10.7
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?TUNNEL_TOKEN fehlt in .env}
+    depends_on: [caddy]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
     logging: *logging
 
   # One-off commands: docker compose run --rm jobs pnpm ingest snapshot

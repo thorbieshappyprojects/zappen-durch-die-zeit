@@ -1,13 +1,13 @@
 # Deployment
 
-How „Zappen durch die Zeit“ runs at `https://zadudize.de`: one virtual server (netcup VPS, 2 vCPU, 4 GB RAM, Debian 13, in Germany) with Docker Compose – Caddy (HTTPS) → app (Node.js 22) → PostgreSQL 17. GitHub Actions builds the image; nothing is built on the server. Domain, DNS and e-mail stay with all-inkl.
+How „Zappen durch die Zeit“ runs at `https://zadudize.de`: one virtual server (netcup VPS, 2 vCPU, 4 GB RAM, Debian 13, in Germany) with Docker Compose – Cloudflare Tunnel → Caddy → app (Node.js 22) → PostgreSQL 17. GitHub Actions builds the image; nothing is built on the server. The domain and e-mail stay with all-inkl; DNS is at Cloudflare since 12 December 2026, and Cloudflare terminates HTTPS. The server is shared with other apps and set up from the private repository `server-ops` (RUNBOOK.md there).
 
 | File | Purpose |
 |---|---|
 | `Dockerfile`, `.dockerignore` | the image: web app plus the `pnpm ingest` commands, runs as a non-root user |
 | `.github/workflows/image.yml` | builds and pushes `ghcr.io/thorbieshappyprojects/zappen-durch-die-zeit` (tags `latest`, commit hash, version) |
 | `deploy/compose.yml` | services `caddy`, `app`, `db`, and `jobs` for one-off commands |
-| `deploy/Caddyfile` | HTTPS, `www` redirect, body limits, site lock, access log |
+| `deploy/Caddyfile` | `www` redirect, body limits, site lock, access log (plain HTTP behind the tunnel) |
 | `deploy/env.production.example` | all variables for `/opt/zadudize/.env` (names and comments only) |
 | `deploy/provision.sh` | server setup (user, SSH, firewall, updates, swap, Docker) |
 | `deploy/update.sh`, `backup.sh`, `restore.sh` | update with rollback, nightly backup, restore into a new database |
@@ -19,7 +19,8 @@ How „Zappen durch die Zeit“ runs at `https://zadudize.de`: one virtual serve
 - One long-running app instance: caches, throttles and the theme pool live in the process.
 - PostgreSQL with `pg_trgm` (the official `postgres:17` image has it). Production refuses to start without `DATABASE_URL`; PGlite is for development only.
 - A persistent volume for contribution attachments (`uploads`).
-- The visitor address from the proxy: Caddy ignores a forged `X-Forwarded-For` and passes the address it sees; the app runs with `TRUSTED_PROXY_HOPS=1`.
+- The visitor address: Cloudflare sets `CF-Connecting-IP` itself and the tunnel is the only way in, so the app runs with `CLIENT_IP_HEADER=cf-connecting-ip`.
+- No published ports: the `tunnel` container (cloudflared, token `TUNNEL_TOKEN` in `.env`) dials out and forwards `zadudize.de` and `www.zadudize.de` to `http://caddy:80`. The tunnel `zadudize` and its two routes are set up in Cloudflare → Networking → Tunnels.
 
 ## Memory and speed (measured 10 Nov 2026)
 
@@ -48,7 +49,7 @@ scp deploy/provision.sh root@SERVER:/root/
 ssh root@SERVER bash /root/provision.sh
 ```
 
-It is idempotent. Root login is switched off once the user `deploy` has root's SSH keys; from then on `ssh deploy@SERVER`. Afterwards take a snapshot in the netcup panel („clean base“). Check that only SSH and Caddy listen publicly: `sudo ss -tlnpu` (Docker publishes ports past `ufw`, which is why only Caddy publishes any).
+It is idempotent. Root login is switched off once the user `deploy` has root's SSH keys; from then on `ssh deploy@SERVER`. Afterwards take a snapshot in the netcup panel („clean base“). Check that only SSH listens publicly: `sudo ss -tlnpu` (Docker publishes ports past `ufw`, which is why no container publishes any).
 
 IPv6: netcup assigns a /64; the server needs one address from it configured (check with `ip -6 addr show scope global`) before the `AAAA` records are set.
 
@@ -132,8 +133,8 @@ Caddy's access log (JSON, `docker compose logs caddy`) contains IP addresses; Do
 | Symptom | Check |
 |---|---|
 | `app` restarts in a loop | `docker compose logs app`: the startup check names a missing or weak variable, or a migration failed |
-| certificate missing | DNS not yet pointing to the server, or port 80/443 blocked; `docker compose logs caddy` |
-| everyone shares one rate limit | `TRUSTED_PROXY_HOPS` must be 1 behind this Caddy |
+| site unreachable, Cloudflare error 1033 | the tunnel is down: `docker compose logs tunnel`, check `TUNNEL_TOKEN` |
+| everyone shares one rate limit | `CLIENT_IP_HEADER` must be `cf-connecting-ip` behind the tunnel |
 | videos don't load, CSP errors in the console | a new provider host must be added to core `csp.ts` |
 | share previews point elsewhere | `SITE_URL` |
 | `/admin/aussortiert` shows „Keine Daten“ | `UPLOAD_REVIEW_FILE` |

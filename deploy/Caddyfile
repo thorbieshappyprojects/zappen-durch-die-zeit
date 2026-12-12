@@ -1,13 +1,18 @@
-# Zappen durch die Zeit – HTTPS in front of the app (deploy/compose.yml).
+# Zappen durch die Zeit – in front of the app (deploy/compose.yml), behind the Cloudflare Tunnel.
+# Cloudflare terminates HTTPS; the tunnel container forwards both host names to caddy:80. No port
+# is published, so this is reachable only through the tunnel.
 # Security headers come from the app (CSP with nonce, HSTS …): none here, to avoid duplicates.
-# The visitor address: Caddy ignores an X-Forwarded-For sent by the caller (no trusted proxies) and
-# passes the address it sees; the app takes it with TRUSTED_PROXY_HOPS=1.
+# The visitor address: Cloudflare sets CF-Connecting-IP itself and the tunnel is the only way in,
+# so the app reads that header (CLIENT_IP_HEADER=cf-connecting-ip).
 {
-	# Certificates via Let's Encrypt; the address for expiry notices.
-	email dev@thorbieshappyprojects.com
+	auto_https off
+	admin off
 }
 
-{$SITE_DOMAIN} {
+:80 {
+	@www host www.{$SITE_DOMAIN}
+	redir @www https://{$SITE_DOMAIN}{uri} permanent
+
 	encode zstd gzip
 
 	# Access log as JSON on stdout (Docker keeps 5 × 10 MB). It contains IP addresses: kept at most
@@ -43,6 +48,3 @@
 	reverse_proxy app:3000
 }
 
-www.{$SITE_DOMAIN} {
-	redir https://{$SITE_DOMAIN}{uri} permanent
-}
